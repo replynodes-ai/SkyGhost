@@ -26,6 +26,7 @@ build_dmg.sh and only when its credentials are set.
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -504,6 +505,25 @@ def strip_install_paths(py: Path) -> None:
         direct.unlink()
 
 
+def scrub_sboms(py: Path, folder: Path) -> None:
+    """maturin's SBOM (the crates inside a wheel) names the folder it built in.
+    Keep the SBOM, with that folder replaced, and correct its RECORD line."""
+    for sbom in py.glob("lib/python*/site-packages/*.dist-info/sboms/*.json"):
+        old = sbom.read_bytes()
+        new = old
+        for needle in _path_needles(str(folder)):
+            new = new.replace(needle, b"/build")
+        if new == old:
+            continue
+        sbom.write_bytes(new)
+        record = sbom.parent.parent / "RECORD"
+        name = f"{record.parent.name}/sboms/{sbom.name},"
+        digest = base64.urlsafe_b64encode(hashlib.sha256(new).digest()).rstrip(b"=").decode()
+        lines = record.read_text(encoding="utf-8").splitlines(keepends=True)
+        lines = [f"{name}sha256={digest},{len(new)}\n" if ln.startswith(name) else ln for ln in lines]
+        record.write_text("".join(lines), encoding="utf-8")
+
+
 def git_head(root: Path) -> str:
     try:
         return subprocess.run(
@@ -637,6 +657,7 @@ def stage(app: Path, cache: Path, root: Path = ROOT) -> Path:
     pip(["-I", "-m", "pip", "check"], "confirm every dependency is installed")
     log(f"brain installed with {len(rows)} hash-locked dependencies")
     strip_install_paths(brain / "python")
+    scrub_sboms(brain / "python", work)
 
     prune(brain / "python")
     # Byte-compile once at build time. unchecked-hash: the cache stays valid
@@ -722,7 +743,7 @@ def build_cryptography(
         raise SystemExit("error: CRYPTOGRAPHY_SDIST's hash is not in the brain lock")
     if not shutil.which("cargo"):
         raise SystemExit("error: the Intel build needs Rust to build cryptography: https://rustup.rs")
-    log("building cryptography from source (no Intel wheel exists), about 10 minutes")
+    log("building cryptography from source (no Intel wheel exists), several minutes")
     target = ".".join(map(str, MIN_MACOS))
     env = dict(env, MACOSX_DEPLOYMENT_TARGET=target)
 

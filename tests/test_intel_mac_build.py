@@ -1,5 +1,7 @@
 """The Intel Mac and macOS 13 build: which wheels, which binaries, which capture. Offline."""
 
+import base64
+import hashlib
 import runpy
 import struct
 import sys
@@ -83,6 +85,25 @@ def test_only_the_source_built_package_leaves_the_wheel_lock(dmg):
     assert set(everything) - set(wheels) == {"cryptography"}
     assert all(wheels[name] == everything[name] for name in wheels)
     assert dmg["drop_from_lock"](text, ()) == text
+
+
+def test_the_build_folder_leaves_the_sbom_and_its_record_stays_right(dmg, tmp_path):
+    info = tmp_path / "python/lib/python3.13/site-packages/x-1.dist-info"
+    (info / "sboms").mkdir(parents=True)
+    work = tmp_path / "work"
+    work.mkdir()
+    sbom = info / "sboms" / "x.cyclonedx.json"
+    sbom.write_text(f'{{"ref": "path+file://{work}/x"}}', encoding="utf-8")
+    (info / "RECORD").write_text(
+        "x/__init__.py,sha256=a,1\nx-1.dist-info/sboms/x.cyclonedx.json,sha256=b,2\n", encoding="utf-8"
+    )
+    dmg["scrub_sboms"](tmp_path / "python", work)
+    data = sbom.read_bytes()
+    assert data == b'{"ref": "path+file:///build/x"}'
+    digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+    assert (info / "RECORD").read_text(encoding="utf-8") == (
+        f"x/__init__.py,sha256=a,1\nx-1.dist-info/sboms/x.cyclonedx.json,sha256={digest},{len(data)}\n"
+    )
 
 
 def test_macos_13_refuses_the_command_line_capture_instead_of_showing_password_managers(monkeypatch):
