@@ -1,7 +1,7 @@
 # The merge gate. Every pull request and every push to main runs the same
 # checks as `make ci` (CONTRIBUTING.md), one job per part, so each job name is
 # a short, stable required check: lint, schema, python-*, rust-*, linux-e2e,
-# swift, install, gitleaks, audit, workflows, leak-scan, dependency-review.
+# swift, intel-mac, install, gitleaks, audit, workflows, leak-scan, dependency-review.
 # Read-only token, no secrets, no pull_request_target, actions pinned by commit.
 name: CI
 
@@ -187,6 +187,43 @@ jobs:
           swift --version
       - name: swift build and swift test
         run: make ci-swift
+
+  # The app for Intel Macs, on an Intel runner: tests, then the DMG, which must
+  # run its bundled brain (check_dmg.sh). Not macos-15-intel: SwiftUI's Canvas
+  # aborts on its virtual GPU (actions/runner-images#15251). The oldest macOS
+  # the app declares is 13.4, and GitHub no longer hosts macOS 13, so
+  # build_dmg.sh checks every binary's declared macOS instead. The DMG is ad-hoc
+  # signed and never published; the artifact is for trying it on a real Mac.
+  intel-mac:
+    name: intel-mac
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Toolchain (Rust builds the brain's cryptography)
+        run: |
+          sw_vers
+          uname -m
+          swift --version
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$RUST_TOOLCHAIN"
+      - name: swift build and swift test
+        run: make ci-swift
+      - name: Freefall.dmg with its brain, then its self-test
+        run: scripts/build_dmg.sh --check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: intel-mac-dmg
+          path: |
+            dist/Freefall.dmg
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
 
   # A clean Mac, the way a user starts: one command, then the doctor. CI only:
   # it writes the app's settings, so `make ci` never runs it on a dev machine.

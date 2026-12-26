@@ -157,6 +157,15 @@ class MSSBackend:
         return downscale(img, max_edge)
 
 
+def _can_screenshot() -> bool:
+    """False on macOS 13, which has ScreenCaptureKit but no SCScreenshotManager."""
+    try:
+        import ScreenCaptureKit as SCK
+    except ImportError:
+        return True  # SCKBackend reports the missing module itself
+    return hasattr(SCK, "SCScreenshotManager")
+
+
 def make_backend(prefer: str = "auto", exclude_bundle_ids: list[str] | None = None):
     errors = []
     if sys.platform == "win32":
@@ -167,6 +176,12 @@ def make_backend(prefer: str = "auto", exclude_bundle_ids: list[str] | None = No
         if prefer == "auto":
             prefer = "mss"
     if prefer in ("auto", "sck", "screencapturekit"):
+        if sys.platform == "darwin" and not _can_screenshot():
+            # Not a silent fallback to mss: it cannot leave password managers out.
+            raise CaptureError(
+                "screen capture from the command line needs macOS 14 or later. Use the Mac app, or "
+                "--capture-backend mss, which cannot hide password manager windows"
+            )
         try:
             return SCKBackend(exclude_bundle_ids)
         except Exception as exc:  # pyobjc missing or macOS < 14

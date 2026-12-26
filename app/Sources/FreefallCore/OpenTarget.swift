@@ -18,6 +18,14 @@ public enum OpenTarget: Equatable, Sendable {
         case invalid = "open_invalid_url"
     }
 
+    /// The URL exactly as written, or nil when it has characters a URL cannot
+    /// hold. macOS 13's `URL(string:)` always works that way; later ones
+    /// encode such characters unless told not to.
+    static func strictURL(_ text: String) -> URL? {
+        if #available(macOS 14.0, *) { return URL(string: text, encodingInvalidCharacters: false) }
+        return URL(string: text)
+    }
+
     /// A refused scheme never falls through to an application lookup.
     public static func linkURL(_ name: String) throws -> URL? {
         let text = name.trimmingCharacters(in: .whitespaces)
@@ -27,7 +35,7 @@ public enum OpenTarget: Equatable, Sendable {
         guard text.count <= 200, !text.contains("\\"),
               let decoded = text.removingPercentEncoding,
               decoded.rangeOfCharacter(from: .controlCharacters) == nil,
-              let url = URL(string: text, encodingInvalidCharacters: false),
+              let url = strictURL(text),
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               parts.user == nil, parts.password == nil else { throw LinkError.invalid }
         if scheme == "mailto" {

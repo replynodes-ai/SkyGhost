@@ -10,6 +10,7 @@ and tested on its own:
     python3 scripts/dmg_brain.py lock                          regenerate scripts/brain-lock.txt and
                                                                scripts/brain-lock-windows.txt (needs uv)
     python3 scripts/dmg_brain.py leaks  --app APP              fail if the build root or home folder is inside APP
+    python3 scripts/dmg_brain.py target --app APP              fail if a binary in APP cannot load on MIN_MACOS
     python  scripts/dmg_brain.py check-lock   --target windows  the Windows lock matches the pins (build-msi.ps1)
     python  scripts/dmg_brain.py check-report --target windows --report FILE
                                                                pip installed exact pins only (build-msi.ps1)
@@ -25,12 +26,15 @@ build_dmg.sh and only when its credentials are set.
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
+import platform
 import plistlib
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -42,16 +46,59 @@ ROOT = Path(__file__).resolve().parent.parent
 # ---------------------------------------------------------------- the pin
 # Bump deliberately: change all four together (the release's SHA256SUMS has
 # the checksum), then rebuild and run scripts/check_dmg.sh.
-RUNTIME = {
-    "python": "3.13.18",
-    "release": "20261124",
-    "asset": "cpython-3.13.18+20261124-aarch64-apple-darwin-install_only_stripped.tar.gz",
-    "sha256": "296f0903cccda15a5c9d3d8393cd2204718aeffd9b095a00f812d75c7b1c0967",
+RUNTIMES = {
+    "arm64": {
+        "python": "3.13.18",
+        "release": "20261124",
+        "asset": "cpython-3.13.18+20261124-aarch64-apple-darwin-install_only_stripped.tar.gz",
+        "sha256": "296f0903cccda15a5c9d3d8393cd2204718aeffd9b095a00f812d75c7b1c0967",
+    },
+    "x86_64": {
+        "python": "3.13.18",
+        "release": "20261124",
+        "asset": "cpython-3.13.18+20261124-x86_64-apple-darwin-install_only_stripped.tar.gz",
+        "sha256": "bb16e167ec9e38368118ce3e43ba2c7852fea2cdba16e1852555a8997747f78a",
+    },
 }
+# The DMG is built for the Mac that builds it: Apple silicon or Intel.
+ARCH = "x86_64" if platform.machine() == "x86_64" and sys.platform == "darwin" else "arm64"
+RUNTIME = RUNTIMES[ARCH]
 RUNTIME_URL = (
     "https://github.com/astral-sh/python-build-standalone/releases/download/"
     f"{RUNTIME['release']}/{RUNTIME['asset'].replace('+', '%2B')}"
 )
+
+# The oldest macOS the app runs on (Package.swift, Freefall-Info.plist). 13.4,
+# not 13.0: ONNX Runtime's libraries need it (their wheel's name says 13.0).
+# pip on a newer build machine prefers wheels for that newer macOS (numpy has one for
+# 14), so the wheels are chosen for this version, and `target` checks the result.
+MIN_MACOS = (13, 4)
+
+# cryptography has no Intel Mac wheel since version 49. Older versions that do
+# have known advisories, so the Intel brain builds the pinned version from its
+# source release (its hash is in LOCK), with OpenSSL linked in.
+# Bump the first together with pyproject.toml, the second with each OpenSSL
+# security release.
+CRYPTOGRAPHY_SDIST = {
+    "version": "51.0.1",
+    "asset": "cryptography-51.0.1.tar.gz",
+    "url": "https://files.pythonhosted.org/packages/e5/a7/"
+    "3c9b78fd33e9c264b88fb9233dba784eb3516c892386b404f93e4cb5c68b/cryptography-51.0.1.tar.gz",
+    "sha256": "1f763c5bcb70bd3edcf94ba085ea576de3e1f8ca77703b7c06838a67762d7483",
+}
+OPENSSL = {
+    "asset": "openssl-3.5.10.tar.gz",
+    "url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
+    "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
+}
+# The build tool cryptography's pyproject.toml asks for; never shipped.
+MATURIN_REQ = (
+    "maturin==1.17.1 --hash=sha256:9674e33508c643070b87b8e50cf10905d8a3b9c7d8f117b6ccf13608a3dd955d"
+    " --hash=sha256:6438596b57d6a4a8e7e3e3953ae4772cc6a37aea2270dfe7558b63549a1ad6e3\n"
+)
+# Where the linked-in OpenSSL would look for a config file: a folder that is
+# always empty, so nothing on the user's Mac can change how it behaves.
+OPENSSL_PREFIX = "/var/empty/freefall"
 
 LOCK = ROOT / "scripts" / "brain-lock.txt"  # every wheel the brain installs, by SHA-256
 # The Windows MSI's brain (clients/windows/packaging/build-msi.ps1): base
@@ -95,13 +142,20 @@ def sha256(path: Path) -> str:
 
 # ---------------------------------------------------------------- fetch
 def fetch(cache: Path) -> Path:
-    """The pinned runtime tarball, downloaded once into `cache` and verified
-    on every use. A mismatch deletes the file and stops the build."""
+    """The pinned runtime tarball for this Mac's architecture."""
+    dest = fetch_pinned(cache, RUNTIME["asset"], RUNTIME_URL, RUNTIME["sha256"])
+    log(f"runtime CPython {RUNTIME['python']} ({RUNTIME['release']}, {ARCH}) sha256 ok")
+    return dest
+
+
+def fetch_pinned(cache: Path, asset: str, url: str, want: str) -> Path:
+    """A pinned file, downloaded once into `cache` and verified on every use.
+    A mismatch deletes the file and stops the build."""
     cache.mkdir(parents=True, exist_ok=True)
-    dest = cache / RUNTIME["asset"]
+    dest = cache / asset
     if not dest.exists():
-        log(f"downloading {RUNTIME['asset']}")
-        with tempfile.TemporaryDirectory(prefix="runtime-", dir=cache) as scratch:
+        log(f"downloading {asset}")
+        with tempfile.TemporaryDirectory(prefix="fetch-", dir=cache) as scratch:
             tmp = Path(scratch) / dest.name
             # macOS curl uses the system trust store (a python.org or pyenv Python
             # may have no CA bundle); https only, redirects to GitHub's CDN allowed.
@@ -117,20 +171,19 @@ def fetch(cache: Path) -> Path:
                     "2",
                     "-o",
                     str(tmp),
-                    RUNTIME_URL,
+                    url,
                 ],
                 check=True,
             )
             got = sha256(tmp)
-            if got != RUNTIME["sha256"]:
-                raise SystemExit(f"error: {RUNTIME['asset']} has SHA-256 {got}, expected {RUNTIME['sha256']}")
+            if got != want:
+                raise SystemExit(f"error: {asset} has SHA-256 {got}, expected {want}")
             tmp.replace(dest)
     else:
         got = sha256(dest)
-        if got != RUNTIME["sha256"]:
+        if got != want:
             dest.unlink()
-            raise SystemExit(f"error: {RUNTIME['asset']} has SHA-256 {got}, expected {RUNTIME['sha256']}; deleted it")
-    log(f"runtime CPython {RUNTIME['python']} ({RUNTIME['release']}) sha256 ok")
+            raise SystemExit(f"error: {asset} has SHA-256 {got}, expected {want}; deleted it")
     return dest
 
 
@@ -452,6 +505,25 @@ def strip_install_paths(py: Path) -> None:
         direct.unlink()
 
 
+def scrub_sboms(py: Path, folder: Path) -> None:
+    """maturin's SBOM (the crates inside a wheel) names the folder it built in.
+    Keep the SBOM, with that folder replaced, and correct its RECORD line."""
+    for sbom in py.glob("lib/python*/site-packages/*.dist-info/sboms/*.json"):
+        old = sbom.read_bytes()
+        new = old
+        for needle in _path_needles(str(folder)):
+            new = new.replace(needle, b"/build")
+        if new == old:
+            continue
+        sbom.write_bytes(new)
+        record = sbom.parent.parent / "RECORD"
+        name = f"{record.parent.name}/sboms/{sbom.name},"
+        digest = base64.urlsafe_b64encode(hashlib.sha256(new).digest()).rstrip(b"=").decode()
+        lines = record.read_text(encoding="utf-8").splitlines(keepends=True)
+        lines = [f"{name}sha256={digest},{len(new)}\n" if ln.startswith(name) else ln for ln in lines]
+        record.write_text("".join(lines), encoding="utf-8")
+
+
 def git_head(root: Path) -> str:
     try:
         return subprocess.run(
@@ -519,28 +591,73 @@ def stage(app: Path, cache: Path, root: Path = ROOT) -> Path:
         if out.returncode != 0:
             raise SystemExit(f"error: pip could not {what}:\n{out.stdout[-2000:]}{out.stderr[-4000:]}")
 
+    lock_text = LOCK.read_text(encoding="utf-8")
+    source_built = ("cryptography",) if ARCH == "x86_64" else ()
+    wheel_lock = work / "wheels.txt"
+    wheel_lock.write_text(drop_from_lock(lock_text, source_built), encoding="utf-8")
+    wheels = work / "wheels"
+    # Downloaded for MIN_MACOS, not for this machine's newer macOS; then only
+    # those files can be installed (--no-index), checked by hash once more.
+    pip(
+        [
+            "-I",
+            "-m",
+            "pip",
+            "download",
+            "--quiet",
+            "--disable-pip-version-check",
+            "--no-cache-dir",
+            "--no-deps",
+            "--require-hashes",
+            "--only-binary",
+            ":all:",
+            "--platform",
+            wheel_platform(ARCH),
+            "--index-url",
+            INDEX_URL,
+            "-d",
+            str(wheels),
+            "-r",
+            str(wheel_lock),
+        ],
+        "download the locked wheels",
+    )
     pip(
         common
         + [
             "--require-hashes",
             "--only-binary",
             ":all:",
-            "--index-url",
-            INDEX_URL,
+            "--no-index",
+            "--find-links",
+            str(wheels),
             "--report",
             str(report_path),
             "-r",
-            str(LOCK),
+            str(wheel_lock),
         ],
         "install the locked wheels",
     )
     rows = [
         r for r in check_report(json.loads(report_path.read_text(encoding="utf-8")), pins) if r["name"] in runtime_pins
     ]
+    if source_built:
+        wheel = build_cryptography(py, pins["cryptography"], lock_text, cache, work, env, root)
+        pip(common + ["--no-index", str(wheel)], "install the cryptography it built")
+        rows.append(
+            {
+                "name": "cryptography",
+                "version": pins["cryptography"],
+                "sha256": CRYPTOGRAPHY_SDIST["sha256"],
+                "built_from_source_with": OPENSSL["asset"].removesuffix(".tar.gz"),
+            }
+        )
+        rows.sort(key=lambda r: r["name"])
     pip(common + ["--no-build-isolation", "--no-index", str(project)], "install the brain")
     pip(["-I", "-m", "pip", "check"], "confirm every dependency is installed")
     log(f"brain installed with {len(rows)} hash-locked dependencies")
     strip_install_paths(brain / "python")
+    scrub_sboms(brain / "python", work)
 
     prune(brain / "python")
     # Byte-compile once at build time. unchecked-hash: the cache stays valid
@@ -586,6 +703,109 @@ def stage(app: Path, cache: Path, root: Path = ROOT) -> Path:
     shutil.rmtree(work, ignore_errors=True)  # manifest.json keeps what the pip report said
     smoke(py)
     return brain
+
+
+def wheel_platform(arch: str) -> str:
+    # Wheel names use only the major version from macOS 11 on.
+    return f"macosx_{MIN_MACOS[0]}_0_{arch}"
+
+
+def drop_from_lock(text: str, names: tuple[str, ...]) -> str:
+    """The hash lock without the entries for `names`."""
+    out, skip = [], False
+    for raw in text.splitlines(keepends=True):
+        if not raw.startswith((" ", "\t", "#")):
+            m = _LOCK_REQ.fullmatch(raw.strip().rstrip("\\").strip())
+            skip = bool(m and _norm(m.group(1)) in names)
+        if not skip:
+            out.append(raw)
+    return "".join(out)
+
+
+def _unpack(tarball: Path, dest: Path) -> Path:
+    """Unpack a source release with one top folder; returns that folder."""
+    dest.mkdir(parents=True)
+    with tarfile.open(tarball) as tar:
+        tar.extractall(dest, filter="data")
+    (top,) = [p for p in dest.iterdir() if p.is_dir()]
+    return top
+
+
+def build_cryptography(
+    py: Path, version: str, lock_text: str, cache: Path, work: Path, env: dict[str, str], root: Path
+) -> Path:
+    """An Intel wheel of the pinned cryptography, from its hash-locked source
+    release, with a static OpenSSL. Needs Rust (cargo) and the C compiler on
+    the build machine; `py` already has the locked cffi and setuptools."""
+    if version != CRYPTOGRAPHY_SDIST["version"]:
+        raise SystemExit(f"error: cryptography is pinned at {version}: update CRYPTOGRAPHY_SDIST in dmg_brain.py")
+    if CRYPTOGRAPHY_SDIST["sha256"] not in parse_lock(lock_text)["cryptography"][1]:
+        raise SystemExit("error: CRYPTOGRAPHY_SDIST's hash is not in the brain lock")
+    if not shutil.which("cargo"):
+        raise SystemExit("error: the Intel build needs Rust to build cryptography: https://rustup.rs")
+    log("building cryptography from source (no Intel wheel exists), several minutes")
+    target = ".".join(map(str, MIN_MACOS))
+    env = dict(env, MACOSX_DEPLOYMENT_TARGET=target)
+
+    def run(args: list, cwd: Path, what: str, env: dict[str, str] = env) -> None:
+        out = subprocess.run([str(a) for a in args], env=env, cwd=cwd, capture_output=True, text=True)
+        if out.returncode != 0:
+            raise SystemExit(f"error: could not {what}:\n{out.stdout[-2000:]}{out.stderr[-4000:]}")
+
+    ssl_src = _unpack(fetch_pinned(cache, OPENSSL["asset"], OPENSSL["url"], OPENSSL["sha256"]), work / "openssl")
+    run(
+        [
+            "./Configure",
+            "darwin64-x86_64-cc",
+            "no-shared",
+            "no-module",
+            "no-tests",
+            "no-apps",
+            "no-docs",
+            "no-zlib",
+            f"--prefix={OPENSSL_PREFIX}",
+            f"--openssldir={OPENSSL_PREFIX}/ssl",
+            "--libdir=lib",
+            f"-mmacosx-version-min={target}",
+        ],
+        ssl_src,
+        "configure OpenSSL",
+    )
+    run(["make", f"-j{os.cpu_count() or 2}"], ssl_src, "build OpenSSL")
+    ssl_out = work / "openssl-out"
+    run(["make", "install_dev", f"DESTDIR={ssl_out}"], ssl_src, "install OpenSSL's library and headers")
+
+    req = work / "maturin.txt"
+    req.write_text(MATURIN_REQ, encoding="utf-8")
+    tools = work / "tools"
+    pip = [py, "-I", "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--no-cache-dir", "--no-deps"]
+    pip += ["--require-hashes", "--only-binary", ":all:", "--index-url", INDEX_URL, "--target", tools, "-r", req]
+    run(pip, work, "install maturin")
+
+    src = _unpack(
+        fetch_pinned(cache, CRYPTOGRAPHY_SDIST["asset"], CRYPTOGRAPHY_SDIST["url"], CRYPTOGRAPHY_SDIST["sha256"]),
+        work / "cryptography",
+    )
+    # rustc records source paths for panics: keep this machine's out of the app.
+    home = env.get("HOME", "")
+    remap = [f"--remap-path-prefix={root}=/build"] + ([f"--remap-path-prefix={home}=/home"] if home else [])
+    build_env = dict(
+        env,
+        OPENSSL_DIR=str(ssl_out / OPENSSL_PREFIX.lstrip("/")),
+        OPENSSL_STATIC="1",
+        CARGO_ENCODED_RUSTFLAGS="\x1f".join(remap),
+        CARGO_TARGET_DIR=str(work / "cargo"),
+    )
+    out = work / "built"
+    run(
+        [tools / "bin" / "maturin", "build", "--release", "--locked", "--strip", "--interpreter", py, "--out", out],
+        src,
+        "build cryptography",
+        build_env,
+    )
+    (wheel,) = out.glob("cryptography-*.whl")
+    log(f"built {wheel.name} with {OPENSSL['asset'].removesuffix('.tar.gz')}")
+    return wheel
 
 
 def _project_version(root: Path) -> str:
@@ -772,6 +992,52 @@ def sign(app: Path, identity: str | None, work: Path) -> None:
     )
 
 
+# ---------------------------------------------------------------- target
+_CPU = {0x01000007: "x86_64", 0x0100000C: "arm64"}
+_LC_VERSION_MIN_MACOSX = 0x24
+_LC_BUILD_VERSION = 0x32
+
+
+def macho_targets(data: bytes) -> dict[str, tuple[int, int] | None]:
+    """architecture -> the oldest macOS each slice of a 64-bit Mach-O file
+    declares (None when it declares none)."""
+
+    def thin(off: int) -> tuple[str, tuple[int, int] | None]:
+        _, cpu, _, _, ncmds = struct.unpack_from("<5I", data, off)
+        at, found = off + 32, None
+        for _ in range(ncmds):
+            cmd, size = struct.unpack_from("<2I", data, at)
+            if cmd in (_LC_VERSION_MIN_MACOSX, _LC_BUILD_VERSION):
+                (v,) = struct.unpack_from("<I", data, at + (8 if cmd == _LC_VERSION_MIN_MACOSX else 12))
+                found = (v >> 16, (v >> 8) & 0xFF)
+            at += size
+        return _CPU.get(cpu, hex(cpu)), found
+
+    if data[:4] == b"\xca\xfe\xba\xbe":
+        (count,) = struct.unpack_from(">I", data, 4)
+        return dict(thin(struct.unpack_from(">5I", data, 8 + 20 * i)[2]) for i in range(count))
+    if data[:4] == b"\xcf\xfa\xed\xfe":
+        return dict([thin(0)])
+    return {}
+
+
+def target_problems(app: Path, arch: str = ARCH, oldest: tuple[int, int] = MIN_MACOS) -> list[str]:
+    """Every binary in the app must have a slice for `arch` that loads on
+    `oldest`: a wheel built for a newer macOS fails only on the older Mac."""
+    problems, seen = [], 0
+    for p in sorted(app.rglob("*")):
+        if not is_macho(p):
+            continue
+        seen += 1
+        slices = macho_targets(p.read_bytes())
+        name = p.relative_to(app)
+        if arch not in slices:
+            problems.append(f"{name}: no {arch} code ({', '.join(slices) or 'unknown'})")
+        elif slices[arch] is not None and slices[arch] > oldest:
+            problems.append(f"{name}: needs macOS {'.'.join(map(str, slices[arch]))}")
+    return problems if seen else [f"no binaries in {app}"]
+
+
 # ---------------------------------------------------------------- plan
 def plan(env: dict[str, str]) -> dict:
     """What build_dmg.sh can do with this environment. Never prints values.
@@ -846,6 +1112,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--report", type=Path, required=True)
     k = sub.add_parser("leaks")
     k.add_argument("--app", type=Path, required=True)
+    t = sub.add_parser("target")
+    t.add_argument("--app", type=Path, required=True)
     a = ap.parse_args(argv)
     for name in ("app", "cache", "work"):
         if getattr(a, name, None) is not None:
@@ -873,6 +1141,12 @@ def main(argv: list[str] | None = None) -> int:
                 + "\n  ".join(found[:20])
             )
         log("no build paths inside the app (build root in every file, home folder in ours; as given and resolved)")
+    elif a.cmd == "target":
+        found = target_problems(a.app)
+        want = ".".join(map(str, MIN_MACOS))
+        if found:
+            raise SystemExit(f"error: binaries that cannot run on macOS {want} ({ARCH}):\n  " + "\n  ".join(found[:20]))
+        log(f"every binary has {ARCH} code that loads on macOS {want}")
     else:
         pl = plan(dict(os.environ))
         if a.field == "notary":

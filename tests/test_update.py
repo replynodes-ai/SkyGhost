@@ -114,10 +114,12 @@ def test_signed_manifest_cannot_downgrade(gh, feed_dir, key):
         update.check("0.2.0", "macos-arm64", feed(gh, keys))
 
 
-def test_no_build_for_platform(gh, feed_dir, key):
+@pytest.mark.parametrize("platform", ["linux-x86_64", "macos-x86_64"])
+def test_no_build_for_platform(gh, feed_dir, key, platform):
+    # An Intel Mac is never offered the Apple silicon app.
     priv, keys = key
     release(feed_dir, "0.3.0", priv)
-    out = update.check("0.2.0", "linux-x86_64", feed(gh, keys))
+    out = update.check("0.2.0", platform, feed(gh, keys))
     assert out["status"] == "no_build"
 
 
@@ -351,7 +353,7 @@ def test_versions():
             update.parse_version(bad)
     assert update.tag_version("v0.10.0") > update.tag_version("v0.9.9")
     assert update.platform_id("Darwin", "arm64") == "macos-arm64"
-    assert update.platform_id("Darwin", "x86_64") == "darwin-x86_64"
+    assert update.platform_id("Darwin", "x86_64") == "macos-x86_64"
 
 
 # --------------------------------------------------------------------- CLI

@@ -1,14 +1,17 @@
 #!/bin/sh
 # Build dist/Freefall.dmg: Freefall.app with its brain inside, for a Mac with
-# no Command Line Tools, no Python and no clone (macOS 14+, Apple silicon).
+# no Command Line Tools, no Python and no clone (macOS 13.4+). It is built for
+# the kind of Mac that builds it: Apple silicon or Intel.
 #
 #   scripts/build_dmg.sh             build, sign, and notarize when credentials are set
 #   scripts/build_dmg.sh --check     then run scripts/check_dmg.sh on the result
 #
 # The build machine needs what `make app` needs (Command Line Tools with
 # Swift 6, Python 3.11+ to run the helper) plus network for the pinned runtime
-# and the pinned wheels. Signing and notarization are driven by environment
-# variables (names only below, values never printed):
+# and the pinned wheels. On an Intel Mac also Rust: cryptography has no Intel
+# wheel, so it is built from source (scripts/dmg_brain.py).
+# Signing and notarization are driven by environment variables (names only
+# below, values never printed):
 #
 #   FREEFALL_SIGN_ID          "Developer ID Application: Name (TEAMID)", in the login keychain
 #   FREEFALL_NOTARY_PROFILE   notarytool keychain profile (xcrun notarytool store-credentials NAME)
@@ -27,7 +30,7 @@ CHECK=0
 for arg in "$@"; do
   case "$arg" in
     --check) CHECK=1 ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "unknown option: $arg (see --help)"; exit 2 ;;
   esac
 done
@@ -37,7 +40,10 @@ fail() { printf '\nerror: %s\n' "$1" >&2; exit 1; }
 START=$(date +%s)
 
 [ "$(uname -s)" = Darwin ] || fail "the DMG is built on macOS"
-[ "$(uname -m)" = arm64 ] || fail "the bundled runtime is Apple silicon only for now; build on an Apple silicon Mac"
+case "$(uname -m)" in
+  arm64|x86_64) ;;
+  *) fail "the DMG is built on an Apple silicon or Intel Mac, not $(uname -m)" ;;
+esac
 command -v swift >/dev/null 2>&1 || fail "Swift is missing on this build machine: xcode-select --install"
 
 pick_python() {
@@ -83,6 +89,9 @@ step "Signature"
 # Every build, not only with --check: a DMG never ships with this machine's paths.
 step "Leak check"
 "$HOST_PY" "$HELPER" leaks --app "$APP"
+
+step "Oldest macOS check"
+"$HOST_PY" "$HELPER" target --app "$APP"
 
 notarize() (  # file
   NOTARY_ARGS="$("$HOST_PY" "$HELPER" plan --field notary)"
