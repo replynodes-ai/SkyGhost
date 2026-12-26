@@ -65,7 +65,7 @@ def test_wheels_are_chosen_for_the_oldest_macos_the_app_declares(dmg):
     info = plistlib.loads((ROOT / "app/Resources/Freefall-Info.plist").read_bytes())
     oldest = ".".join(map(str, dmg["MIN_MACOS"]))
     assert info["LSMinimumSystemVersion"] == oldest
-    assert f".macOS(.v{dmg['MIN_MACOS'][0]})" in (ROOT / "app/Package.swift").read_text(encoding="utf-8")
+    assert f'.macOS("{oldest}")' in (ROOT / "app/Package.swift").read_text(encoding="utf-8")
     assert dmg["wheel_platform"]("x86_64") == "macosx_13_0_x86_64"
 
 

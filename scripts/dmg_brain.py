@@ -67,10 +67,11 @@ RUNTIME_URL = (
     f"{RUNTIME['release']}/{RUNTIME['asset'].replace('+', '%2B')}"
 )
 
-# The oldest macOS the app runs on (Package.swift, Freefall-Info.plist). pip on
-# a newer build machine prefers wheels for that newer macOS (numpy has one for
+# The oldest macOS the app runs on (Package.swift, Freefall-Info.plist). 13.4,
+# not 13.0: ONNX Runtime's libraries need it (their wheel's name says 13.0).
+# pip on a newer build machine prefers wheels for that newer macOS (numpy has one for
 # 14), so the wheels are chosen for this version, and `target` checks the result.
-MIN_MACOS = (13, 0)
+MIN_MACOS = (13, 4)
 
 # cryptography has no Intel Mac wheel since version 49. Older versions that do
 # have known advisories, so the Intel brain builds the pinned version from its
@@ -684,7 +685,8 @@ def stage(app: Path, cache: Path, root: Path = ROOT) -> Path:
 
 
 def wheel_platform(arch: str) -> str:
-    return f"macosx_{MIN_MACOS[0]}_{MIN_MACOS[1]}_{arch}"
+    # Wheel names use only the major version from macOS 11 on.
+    return f"macosx_{MIN_MACOS[0]}_0_{arch}"
 
 
 def drop_from_lock(text: str, names: tuple[str, ...]) -> str:

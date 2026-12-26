@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build dist/Freefall.dmg: Freefall.app with its brain inside, for a Mac with
-# no Command Line Tools, no Python and no clone (macOS 13+). It is built for
+# no Command Line Tools, no Python and no clone (macOS 13.4+). It is built for
 # the kind of Mac that builds it: Apple silicon or Intel.
 #
 #   scripts/build_dmg.sh             build, sign, and notarize when credentials are set

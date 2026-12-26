@@ -190,7 +190,7 @@ jobs:
 
   # The app for Intel Macs, on an Intel runner: tests, then the DMG, which must
   # run its bundled brain (check_dmg.sh). The oldest macOS the app declares is
-  # 13, which GitHub no longer hosts: build_dmg.sh checks every binary's
+  # 13.4, and GitHub no longer hosts macOS 13: build_dmg.sh checks every binary's
   # declared macOS instead. The DMG is ad-hoc signed and never published; the
   # artifact is for trying it on a real Mac.
   intel-mac:
