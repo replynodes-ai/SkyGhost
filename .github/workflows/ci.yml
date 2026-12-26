@@ -189,13 +189,14 @@ jobs:
         run: make ci-swift
 
   # The app for Intel Macs, on an Intel runner: tests, then the DMG, which must
-  # run its bundled brain (check_dmg.sh). The oldest macOS the app declares is
-  # 13.4, and GitHub no longer hosts macOS 13: build_dmg.sh checks every binary's
-  # declared macOS instead. The DMG is ad-hoc signed and never published; the
-  # artifact is for trying it on a real Mac.
+  # run its bundled brain (check_dmg.sh). Not macos-15-intel: SwiftUI's Canvas
+  # aborts on its virtual GPU (actions/runner-images#15251). The oldest macOS
+  # the app declares is 13.4, and GitHub no longer hosts macOS 13, so
+  # build_dmg.sh checks every binary's declared macOS instead. The DMG is ad-hoc
+  # signed and never published; the artifact is for trying it on a real Mac.
   intel-mac:
     name: intel-mac
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
