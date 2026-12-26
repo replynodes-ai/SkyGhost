@@ -159,9 +159,10 @@ public final class Executor {
     public var frontmostPID: () -> pid_t? = { Apps.frontmost?.processIdentifier }
     /// Asks macOS to bring a process to the front. The accessibility request
     /// is the fallback: macOS may decline `activate` from an app that is not
-    /// active itself.
+    /// active itself. macOS 13 needs the option to put it in front of the
+    /// current app; from macOS 14 the option has no effect.
     var bringForward: (pid_t) -> Void = { pid in
-        if NSRunningApplication(processIdentifier: pid)?.activate() != true {
+        if NSRunningApplication(processIdentifier: pid)?.activate(options: .activateIgnoringOtherApps) != true {
             _ = AXNode.application(pid: pid).set(kAXFrontmostAttribute, kCFBooleanTrue)
         }
     }
