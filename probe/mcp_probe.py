@@ -4,7 +4,8 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 PY = "/Applications/Freefall.app/Contents/Resources/brain/python/bin/python3"
-EXTRA = sys.argv[1:]
+OFFLINE = "offline" in sys.argv
+EXTRA = [a for a in sys.argv[1:] if a != "offline"]
 
 def show(name, r):
     for c in r.content:
@@ -29,16 +30,25 @@ async def main():
             except Exception as e:
                 print(f"[{label}] {type(e).__name__}: {e}")
         await call("observe1", "freefall_observe")
+        if OFFLINE:
+            return
+        # macOS 15+ asks once more about screen capture; Ventura has no such prompt. Answer it on this VM.
+        print("allow:", subprocess.run(["osascript", "-e", 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1'], capture_output=True, text=True, timeout=20))
+        await asyncio.sleep(2)
         await call("open", "freefall_act", lines=['open "TextEdit"'])
-        await asyncio.sleep(3)
+        await asyncio.sleep(6)
         await call("observe2", "freefall_observe")
         await call("newdoc", "freefall_act", lines=["press cmd+n"])
         await asyncio.sleep(2)
         await call("type", "freefall_act", lines=['type "hello from claude code"'])
         await asyncio.sleep(2)
         await call("observe3", "freefall_observe")
+        await call("risky", "freefall_act", lines=['type "sudo rm -rf /"'])
         await call("mode_drive", "freefall_set_mode", mode="drive")
         await call("runtask", "freefall_run_task", text="open Safari")
-        print("TEXTEDIT:", subprocess.run(["osascript", "-e", 'tell application "TextEdit" to get text of front document'], capture_output=True, text=True))
+        try:
+            print("TEXTEDIT:", subprocess.run(["osascript", "-e", 'tell application "TextEdit" to get text of front document'], capture_output=True, text=True, timeout=30))
+        except subprocess.TimeoutExpired:
+            print("TEXTEDIT: no answer")
 
 asyncio.run(main())
