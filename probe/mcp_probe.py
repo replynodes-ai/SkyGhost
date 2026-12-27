@@ -50,23 +50,21 @@ async def main():
         if OFFLINE:
             return
         await allow()
-        await call("open", "freefall_act", lines=['open "ProbePad"'])
-        await asyncio.sleep(4)
-        await call("observe2", "freefall_observe")
-        from PIL import Image
-        jw, jh = Image.open("/tmp/observe2.jpg").size
-        sw, sh = map(int, open("/tmp/screen.txt").read().split())
-        x, y = round(450 * jw / sw), round(350 * jh / sh)
-        print("jpeg", jw, jh, "screen", sw, sh, "click", x, y, "front app:", osa('tell application "System Events" to get name of first process whose frontmost is true'))
-        await call("type", "freefall_act", lines=['type "hello from my own agent"'])
+        def pad():
+            return open("/tmp/pad.txt").read()
+        r = await s.call_tool("freefall_observe", {})
+        show("observe2", r)
+        rows = json.loads(r.content[0].text).get("elements", [])
+        def number(word):
+            return next(x.split()[0] for x in rows if word in x)
+        print("before:", pad())
+        await call("act", "freefall_act", lines=[f'type {number("Shopping")} "milk and eggs"', f'press {number("Add line")}'])
         await asyncio.sleep(2)
-        print("PAD:", repr(open("/tmp/pad.txt").read()), "front app:", osa('tell application "System Events" to get name of first process whose frontmost is true'))
+        print("after:", pad())
+        await call("delete", "freefall_act", lines=[f'press {number("Delete")}'])
+        await asyncio.sleep(1)
+        print("after the refused delete:", pad())
         await call("observe3", "freefall_observe")
-        # A click by pixel on the whole screen asks the user. Look at the question, then say yes as the user would.
-        ask = asyncio.create_task(call("click", "freefall_act", lines=[f"click {x} {y}"]))
-        await asyncio.sleep(3)
-        subprocess.run(["screencapture", "-x", "/tmp/ask.png"]); subprocess.run(["sips", "-Z", "900", "-s", "format", "jpeg", "/tmp/ask.png", "--out", "/tmp/ask.jpg"], capture_output=True)
-        await ask
         await call("risky", "freefall_act", lines=['type "sudo rm -rf /"'])
         await call("mode_drive", "freefall_set_mode", mode="drive")
         await call("runtask", "freefall_run_task", text="open Safari")

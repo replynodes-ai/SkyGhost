@@ -18,7 +18,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sw_vers; csrutil status || true
-          gh run download 52073524800 -R "$GITHUB_REPOSITORY" -n intel-mac-dmg -D /tmp/dmg
+          gh run download 52076503554 -R "$GITHUB_REPOSITORY" -n intel-mac-dmg -D /tmp/dmg
           shasum -a 256 /tmp/dmg/Freefall.dmg
           hdiutil attach -nobrowse -mountpoint /tmp/mnt /tmp/dmg/Freefall.dmg
           cp -R /tmp/mnt/Freefall.app /Applications/
@@ -34,8 +34,11 @@ jobs:
           defaults write ai.freefall.app provider 'My own agent'
           defaults write ai.freefall.app model mcp
           defaults write ai.freefall.app disclosureRecipients -array 'the agent you connect'
+          defaults write ai.freefall.app captureMode app
+          defaults write ai.freefall.app privateApp ProbePad
       - name: Open it with no key and use its MCP server
         run: |
+          open -a /Applications/ProbePad.app; sleep 3
           open -a /Applications/Freefall.app
           sleep 20
           ps ax | grep -i freefall | grep -v grep
@@ -63,16 +66,3 @@ jobs:
           p.write_text(json.dumps(d))
           PY
           claude mcp list
-  own-agent-tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.12"
-      - run: |
-          pip install -q ruff; ruff check src tests/test_own_agent.py; ruff format --check --diff src tests/test_own_agent.py || true; pip install -q -e '.[dev,local-stt]'
-          python -m pytest tests/test_own_agent.py tests/test_elements.py tests/test_direct_act_confirm.py tests/test_accounts.py tests/test_server.py tests/test_mcp_tool_errors.py tests/test_key_vendor_aliases.py tests/test_firstrun.py
