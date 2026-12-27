@@ -27,7 +27,7 @@ def osa(*lines):
 
 async def allow():
     """macOS 15+ asks once more about direct screen capture; Ventura has no such prompt. Answer it on this VM."""
-    for _ in range(8):
+    for _ in range(12):
         got = await asyncio.to_thread(osa, 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1')
         print("allow:", got[:160]); sys.stdout.flush()
         if got.startswith("button"):
@@ -49,19 +49,26 @@ async def main():
         await call("observe1", "freefall_observe")
         if OFFLINE:
             return
-        await call("open", "freefall_act", lines=['open "TextEdit"'])
-        await asyncio.sleep(3)
         await allow()
-        await asyncio.sleep(3)
+        folder = os.path.expanduser("~/Downloads")
+        print("before:", os.listdir(folder))
+        await call("open", "freefall_act", lines=['open "Downloads"'])
+        await asyncio.sleep(4)
         await call("observe2", "freefall_observe")
-        await call("newdoc", "freefall_act", lines=["press cmd+n"])
-        await asyncio.sleep(2)
-        await call("type", "freefall_act", lines=['type "hello from claude code"'])
-        await asyncio.sleep(2)
+        await call("newfolder", "freefall_act", lines=["press cmd+shift+n"])
+        await asyncio.sleep(3)
+        await call("type", "freefall_act", lines=['type "made by my agent"', "press return"])
+        await asyncio.sleep(3)
         await call("observe3", "freefall_observe")
+        print("after:", os.listdir(folder))
         await call("risky", "freefall_act", lines=['type "sudo rm -rf /"'])
         await call("mode_drive", "freefall_set_mode", mode="drive")
         await call("runtask", "freefall_run_task", text="open Safari")
+        await call("textedit", "freefall_act", lines=['open "TextEdit"'])
+        for _ in range(6):
+            await asyncio.sleep(5)
+            print("TextEdit windows, read by System Events:", osa('tell application "System Events" to tell process "TextEdit" to count windows'))
+        await call("type2", "freefall_act", lines=['type "hello from my agent"'])
         print("TEXTEDIT:", osa('tell application "System Events" to tell process "TextEdit" to get value of text area 1 of scroll area 1 of window 1'))
 
 asyncio.run(main())
