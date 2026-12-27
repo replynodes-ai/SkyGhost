@@ -16,6 +16,7 @@ from ..act.executor import Executor, ExecResult
 from ..brain.loop import NO_ACKNOWLEDGEMENT, STOPPED_BEFORE_SEND, Brain
 from ..clock import ActionTiming
 from ..commands import (
+    command_element,
     COORD_VERBS,
     ELEMENT_REF_VERBS,
     GUIDE_VERBS,
@@ -855,12 +856,16 @@ class SessionBrain(Brain):
         await self.report_updates()
         return result
 
-    async def raw(self, lines, untasked=True):
+    async def raw(self, lines, untasked=True, observed=None):
         """Run command lines the caller wrote (MCP act, Live act, Insert,
         Instant) through the gate and the client. `untasked`: no task text
         stands behind them, so a pixel line on no known element asks when the
         offline check scores it (gate.assess); Instant passes False, the
-        user's own spoken command at their pointer."""
+        user's own spoken command at their pointer.
+
+        `observed`: the element table an MCP caller last read (observe). Its
+        `#N` must still be the same element: numbers move when the app
+        changes, and `press #4` must never press what became #4 since."""
         frame = self.ring.newest()
         if not frame or not lines:
             raise ValueError("need a frame and at least one command")
@@ -882,6 +887,11 @@ class SessionBrain(Brain):
         commands = [parse_line(line, width=frame.width, height=frame.height, elements=table) for line in lines]
         if any(not isinstance(c, Command) or "\n" in line or "\r" in line for c, line in zip(commands, lines)):
             raise ValueError("invalid command batch")
+        if observed is not None:
+            for c in commands:
+                n = c.args.get("el")
+                if n is not None and command_element(c) != observed.get(n):
+                    raise ValueError(f"#{n} changed since the last observe; no line ran: observe again")
         self.task = "Direct commands"
         self._step_start_t = self.clock.now()  # a `wait` in this batch counts from its own lines
         # The gate names what a pixel click lands on from this table (a
