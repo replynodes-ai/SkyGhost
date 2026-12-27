@@ -16,13 +16,13 @@ from ..act.executor import Executor, ExecResult
 from ..brain.loop import NO_ACKNOWLEDGEMENT, STOPPED_BEFORE_SEND, Brain
 from ..clock import ActionTiming
 from ..commands import (
-    command_element,
     COORD_VERBS,
     ELEMENT_REF_VERBS,
     GUIDE_VERBS,
     MAX_ACT_LINES,
     MUTATING,
     Command,
+    command_element,
     describe_command,
     parse_line,
 )
