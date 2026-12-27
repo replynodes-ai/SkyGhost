@@ -94,7 +94,7 @@ CLIS = (
         "claude",
         ("auth", "status"),
         "Claude",
-        "ask in Claude Code itself, through freefall mcp (other apps may not use a Claude plan)",
+        "Claude Code itself, through freefall mcp (other apps may not use a Claude plan)",
         _classify_claude,
     ),
     AgentCLI(

@@ -33,7 +33,7 @@ async def next_command(ws):
         while True:
             ev = json.loads(await ws.recv())
             if ev["type"] == "computer.commands":
-                return ev["data"]["commands"][0]
+                return ev["data"]["cmds"][0]
 
 
 def test_looks_and_acts_with_no_key(monkeypatch):
@@ -52,7 +52,7 @@ def test_looks_and_acts_with_no_key(monkeypatch):
             await _send(ws, "computer.command.results", results=[dict(cmd_id=cmd["cmd_id"], at=1, ok=True, error="")])
             result = await act
             assert not result.isError and "(ok)" in result.content[0].text
-            # Only the app's user can allow Drive, and the gate still refuses.
+            # The gate still refuses.
             refused = await c.call_tool("freefall_act", {"lines": ['type "sudo rm -rf /"']})
             assert "(ok)" not in refused.content[0].text
 
@@ -67,9 +67,9 @@ def test_a_task_for_freefalls_own_planner_says_where_to_ask(monkeypatch):
             _session(cfg, "background") as (ws, s),
             create_connected_server_and_client_session(build(s)) as c,
         ):
-            result = await c.call_tool("freefall_run_task", {"text": "open the pod bay doors"})
+            result = await c.call_tool("freefall_run_task", {"text": "write a short poem about the sea"})
             assert result.isError and ASK_THE_AGENT in result.content[0].text
-            await _send(ws, "input.text.append", text="open the pod bay doors")
+            await _send(ws, "input.text.append", text="write a short poem about the sea")
             async with asyncio.timeout(5):
                 while (ev := json.loads(await ws.recv()))["type"] != "error":
                     assert ev["type"] != "computer.commands", ev
