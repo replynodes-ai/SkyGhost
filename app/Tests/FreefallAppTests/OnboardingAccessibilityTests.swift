@@ -142,7 +142,7 @@ let expectedLabels: [OnboardingStep: [String]] = [
     // A Claude sign-in leads to an Anthropic key, never to the Claude plan.
     state.agentAccounts = [.codex: .missing, .claude: .signedIn, .antigravity: .missing]
     labels = await spoken(.agent, state).map(\.label)
-    #expect(labels.contains("Add Anthropic key"))
+    #expect(labels.contains("Ask from Claude Code"))
     #expect(!labels.contains { $0.hasPrefix("Use Claude") })
 }
 

@@ -492,6 +492,7 @@ class Session:
         self.ax_windows = []  # target window rects from the last ax.result, frame px
         self.ax_frame = None  # [w, h] of the frame those rects belong to
         self.elements = ElementStore()  # accessibility element tables (ax.elements)
+        self.observed = None  # the table the last MCP observe listed: its #N are what act means
         # Acting modes: earlier tasks and how they ended, oldest first, so
         # "make it bigger" or "go back to the game" means something. Part of
         # the user's Memory: kept only while memory is on (memory.set with
@@ -626,7 +627,8 @@ class Session:
             try:
                 self.require_key(self.cfg.provider)
             except MissingKey as exc:
-                startup["missing_key_env"] = exc.env
+                if exc.env:  # "" for `agent:`, which needs none
+                    startup["missing_key_env"] = exc.env
         await self.emit(
             "session.created",
             **startup,
@@ -1331,6 +1333,10 @@ class Session:
         """Raise MissingKey when `spec` needs an API key that is not set."""
         from ..cli import _key_vendor
 
+        if split_spec(spec)[0] == "agent":
+            from .dispatch import NoOwnModel
+
+            raise NoOwnModel()
         vendor = _key_vendor(spec)
         if vendor is not None and self.cfg.api_key(vendor) is None:
             envs = self.cfg.key_envs.get(vendor) or [vendor.upper() + "_API_KEY"]
@@ -2241,12 +2247,21 @@ class Session:
                     raise ValueError("no screen frame")
                 await self.fresh()
                 f = self.ring.newest()
+                # The shared app's controls (Private mode): a caller that names
+                # one gives the gate its name to check, as a planner does.
+                listed = {}
+                self.observed = None
+                if self.target_app and not self.local:
+                    self.observed = await self.elements.wait_for(f.seq, f.width, f.height)
+                    if self.observed is not None:
+                        listed = dict(elements=self.observed.lines(), elements_truncated=self.observed.truncated)
                 return dict(
                     jpeg=f.b64(),
                     seq=f.seq,
                     label=self.status,
                     mode=self.mode,
                     tasks=await self.call("tasks"),
+                    **listed,
                 )
             case "tasks":
                 return [self.describe_mcp(t) for t in self.tasks.list()]
@@ -2285,7 +2300,7 @@ class Session:
 
                 async def act():
                     await self.fresh()
-                    return await self.brain().raw(args["lines"])
+                    return await self.brain().raw(args["lines"], observed=self.observed)
 
                 self.job = asyncio.create_task(act())
                 try:

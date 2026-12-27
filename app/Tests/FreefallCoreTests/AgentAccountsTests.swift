@@ -148,9 +148,11 @@ import Testing
         #expect(AgentCLI.antigravity.classify(exitCode: 2, output: "") == .signedOut)
     }
 
-    @Test func claudeLeadsToAnAPIKeyNotItsPlan() {
-        // Anthropic does not let other apps route requests through a Claude plan.
-        #expect(AgentCLI.claude.route == .manual("Anthropic"))
+    @Test func claudeAsksInClaudeCodeAndItsPlanIsNeverAModelHere() {
+        // Anthropic does not let other apps route requests through a Claude plan:
+        // the route is the user's own agent, which has no planner in Freefall.
+        #expect(AgentCLI.claude.route == .provider(OwnAgent.providerName))
+        #expect(BrainLaunch.provider(named: OwnAgent.providerName).vendor == "agent")
         #expect(AgentCLI.codex.route == .provider(ChatGPTPlan.providerName))
         #expect(AgentCLI.antigravity.route == .manual("Gemini"))
         for cli in AgentCLI.allCases {

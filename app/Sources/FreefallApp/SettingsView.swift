@@ -184,7 +184,11 @@ struct SettingsView: View {
                         .onSubmit { state.brainSettingsChanged() }
                 }
             }
-            ModelPicksNote(provider: state.provider, model: state.model)
+            if state.provider == OwnAgent.providerName {
+                OwnAgentSetup()
+            } else {
+                ModelPicksNote(provider: state.provider, model: state.model)
+            }
             ChatGPTPlanRow(state: state)
         }
     }

@@ -121,6 +121,7 @@ def _key_vendor(spec: str) -> str | None:
         "heuristic",
         "none",
         "fake",
+        "agent",  # the user's own agent plans over MCP
         "off",  # push to talk turned off (audio/stt.py OffSTT)
         "nemotron",
         "ollama",
@@ -434,6 +435,7 @@ APP_PROVIDERS = {
     "vercel ai gateway": "vercel",
     "local": "ollama",
     "demo": "fake",
+    "my own agent": "agent",
 }
 # Set by Freefall.app on the brain it starts: the key env var names it supplied
 # from the Keychain (names only, never values). Present = the app started us.
@@ -1749,6 +1751,12 @@ def build_parser() -> argparse.ArgumentParser:
     speech.set_defaults(func=cmd_speech_model)
     mcp = sub.add_parser("mcp", help="expose local brain tools over stdio or HTTP")
     mcp.add_argument("--http", metavar="127.0.0.1:8766")
+    mcp.add_argument(
+        "--app",
+        action="store_true",
+        help="only work through the running Freefall app: with no app connected, say so instead of capturing "
+        "the screen from this process in dry-run",
+    )
     mcp.set_defaults(func=cmd_mcp)
     from .update import add_parser as add_update_parser
 
@@ -2122,7 +2130,7 @@ def cmd_speech_model(args):
 def cmd_mcp(args):
     from .mcp import run
 
-    run(args.http)
+    run(args.http, app_only=args.app)
 
 
 def main(argv: list[str] | None = None) -> int:
