@@ -18,14 +18,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sw_vers; csrutil status || true
-          gh run download 52073524800 -R "$GITHUB_REPOSITORY" -n intel-mac-dmg -D /tmp/dmg
+          gh run download 52076503554 -R "$GITHUB_REPOSITORY" -n intel-mac-dmg -D /tmp/dmg
           shasum -a 256 /tmp/dmg/Freefall.dmg
           hdiutil attach -nobrowse -mountpoint /tmp/mnt /tmp/dmg/Freefall.dmg
           cp -R /tmp/mnt/Freefall.app /Applications/
-          # same app, with this branch's brain files laid over it
-          S=$(dirname /Applications/Freefall.app/Contents/Resources/brain/python/lib/python3*/site-packages/freefall/cli.py)
-          rm -rf "$S/server/__pycache__" "$S/mcp/__pycache__" "$S/__pycache__"
-          cp src/freefall/server/*.py "$S/server/"; cp src/freefall/mcp/*.py "$S/mcp/"
           sudo python3 probe/tcc.py ai.freefall.app
           mkdir -p /Applications/ProbePad.app/Contents/MacOS
           swiftc -O probe/ProbePad.swift -o /Applications/ProbePad.app/Contents/MacOS/ProbePad
