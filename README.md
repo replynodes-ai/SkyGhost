@@ -383,6 +383,14 @@ Claude Code:
 claude mcp add freefall -- freefall mcp
 ```
 
+**With no API key (Freefall.app and your Claude plan).** In Freefall pick **My own agent** (onboarding, or Settings > Models > Provider), copy the command it shows and run it once in Terminal. For an app in Applications it is:
+
+```bash
+claude mcp add --scope user freefall -- /Applications/Freefall.app/Contents/Resources/brain/python/bin/python3 -I -B -m freefall.cli mcp --app
+```
+
+Keep Freefall open and ask in Claude Code, for example "Use freefall to open TextEdit and write a shopping list". Claude Code signs in and plans by itself, with your own plan; Freefall never sees that sign-in. Freefall shows the screen to Claude Code only when it asks, runs its lines in the mode you picked and asks you before risky ones. The safety check runs offline, on keywords. `--app` works only through the running app: with none connected it says so, instead of capturing the screen from Terminal. Typing a task in Freefall itself still needs a model there.
+
 Codex (`~/.codex/config.toml`):
 
 ```toml
