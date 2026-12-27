@@ -1,51 +1,48 @@
-name: Intel probe (temporary)
+name: intel-probe
 on:
   push:
     branches: [wip/intel-probe]
 permissions:
   contents: read
+  actions: read
 jobs:
-  dmg15:
-    runs-on: macos-15-intel
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.12"
-      - run: |
-          sw_vers; uname -m; swift --version
-          rustup toolchain install 1.98.1 --profile minimal --no-self-update; rustup default 1.98.1
-      - run: scripts/build_dmg.sh --check
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        if: always()
-        with:
-          name: probe-dmg15
-          path: |
-            dist/
-            build/dmg/check/
-          retention-days: 5
-  dmg26:
+  installed-app:
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.12"
-      - run: |
-          sw_vers; uname -m; swift --version
-          rustup toolchain install 1.98.1 --profile minimal --no-self-update; rustup default 1.98.1
-      - run: scripts/build_dmg.sh --check
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        if: always()
-        with:
-          name: probe-dmg26
-          path: |
-            dist/
-            build/dmg/check/
-          retention-days: 5
+      - name: Install the DMG Jack has
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sw_vers; csrutil status || true
+          gh run download 51932555281 -R "$GITHUB_REPOSITORY" -n intel-mac-dmg -D /tmp/dmg
+          shasum -a 256 /tmp/dmg/Freefall.dmg
+          hdiutil attach -nobrowse -mountpoint /tmp/mnt /tmp/dmg/Freefall.dmg
+          cp -R /tmp/mnt/Freefall.app /Applications/
+          sudo python3 probe/tcc.py ai.freefall.app
+          defaults write ai.freefall.app onboarded -bool true
+          defaults write ai.freefall.app provider Anthropic
+          defaults write ai.freefall.app model claude-haiku-5-5
+          defaults write ai.freefall.app disclosureRecipients -array Anthropic OpenAI
+      - name: Open it with no key and use its MCP server
+        run: |
+          open -a /Applications/Freefall.app
+          sleep 20
+          ps ax | grep -i freefall | grep -v grep
+          ls -la ~/.freefall
+          tail -40 ~/Library/Logs/Freefall/brain.log || true
+          /Applications/Freefall.app/Contents/Resources/brain/python/bin/python3 -I -B probe/mcp_probe.py || true
+          echo ---- brain.log; tail -40 ~/Library/Logs/Freefall/brain.log || true
+          screencapture -x /tmp/desk.png || true
+          sips -Z 900 -s format jpeg -s formatOptions 50 /tmp/desk.png --out /tmp/desk.jpg || true
+          for f in observe1 observe3 desk; do [ -f /tmp/$f.jpg ] && sips -Z 900 -s formatOptions 45 /tmp/$f.jpg --out /tmp/$f.s.jpg >/dev/null && echo "JPG $f $(base64 -i /tmp/$f.s.jpg | tr -d '\n')"; done; true
+      - name: The Claude Code command connects (no sign-in)
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          export PATH="$HOME/.local/bin:$PATH"
+          claude --version
+          claude mcp add --scope user freefall -- /Applications/Freefall.app/Contents/Resources/brain/python/bin/python3 -I -B -m freefall.cli mcp
+          claude mcp list
