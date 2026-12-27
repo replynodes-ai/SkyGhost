@@ -50,25 +50,20 @@ async def main():
         if OFFLINE:
             return
         await allow()
-        folder = os.path.expanduser("~/Downloads")
-        print("before:", os.listdir(folder))
-        await call("open", "freefall_act", lines=['open "Downloads"'])
+        await call("open", "freefall_act", lines=['open "ProbePad"'])
         await asyncio.sleep(4)
         await call("observe2", "freefall_observe")
-        await call("newfolder", "freefall_act", lines=["press cmd+shift+n"])
-        await asyncio.sleep(3)
-        await call("type", "freefall_act", lines=['type "made by my agent"', "press return"])
-        await asyncio.sleep(3)
+        from PIL import Image
+        jw, jh = Image.open("/tmp/observe2.jpg").size
+        sw, sh = map(int, open("/tmp/screen.txt").read().split())
+        x, y = round(450 * jw / sw), round(350 * jh / sh)
+        print("jpeg", jw, jh, "screen", sw, sh, "click", x, y, "front app:", osa('tell application "System Events" to get name of first process whose frontmost is true'))
+        await call("type", "freefall_act", lines=[f"click {x} {y}", 'type "hello from my own agent"'])
+        await asyncio.sleep(2)
+        print("PAD:", repr(open("/tmp/pad.txt").read()), "front app:", osa('tell application "System Events" to get name of first process whose frontmost is true'))
         await call("observe3", "freefall_observe")
-        print("after:", os.listdir(folder))
         await call("risky", "freefall_act", lines=['type "sudo rm -rf /"'])
         await call("mode_drive", "freefall_set_mode", mode="drive")
         await call("runtask", "freefall_run_task", text="open Safari")
-        await call("textedit", "freefall_act", lines=['open "TextEdit"'])
-        for _ in range(6):
-            await asyncio.sleep(5)
-            print("TextEdit windows, read by System Events:", osa('tell application "System Events" to tell process "TextEdit" to count windows'))
-        await call("type2", "freefall_act", lines=['type "hello from my agent"'])
-        print("TEXTEDIT:", osa('tell application "System Events" to tell process "TextEdit" to get value of text area 1 of scroll area 1 of window 1'))
 
 asyncio.run(main())

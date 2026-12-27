@@ -23,6 +23,13 @@ jobs:
           hdiutil attach -nobrowse -mountpoint /tmp/mnt /tmp/dmg/Freefall.dmg
           cp -R /tmp/mnt/Freefall.app /Applications/
           sudo python3 probe/tcc.py ai.freefall.app
+          mkdir -p /Applications/ProbePad.app/Contents/MacOS
+          swiftc -O probe/ProbePad.swift -o /Applications/ProbePad.app/Contents/MacOS/ProbePad
+          defaults write /Applications/ProbePad.app/Contents/Info CFBundleIdentifier local.probepad
+          defaults write /Applications/ProbePad.app/Contents/Info CFBundleExecutable ProbePad
+          defaults write /Applications/ProbePad.app/Contents/Info CFBundleName ProbePad
+          defaults write /Applications/ProbePad.app/Contents/Info CFBundlePackageType APPL
+          codesign -s - --force /Applications/ProbePad.app
           defaults write ai.freefall.app onboarded -bool true
           defaults write ai.freefall.app provider Anthropic
           defaults write ai.freefall.app model claude-haiku-5-5
@@ -56,3 +63,16 @@ jobs:
           p.write_text(json.dumps(d))
           PY
           claude mcp list
+  own-agent-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install -q -e '.[dev,local-stt]'
+          python -m pytest tests/test_own_agent.py tests/test_accounts.py tests/test_server.py tests/test_mcp_tool_errors.py tests/test_key_vendor_aliases.py tests/test_firstrun.py
