@@ -268,6 +268,17 @@ class MissingKey(ValueError):
             super().__init__(f"No key for {name}. Add it in Settings > Models, or export {env}=<your key>.")
 
 
+class NoOwnModel(MissingKey):
+    """`agent:` has no planner: the user's own agent asks over MCP. Same code
+    (`missing_key`) as a missing key: nothing here can plan the request."""
+
+    def __init__(self):
+        from ..providers.agent import ASK_THE_AGENT
+
+        self.vendor, self.env = "agent", ""
+        ValueError.__init__(self, ASK_THE_AGENT)
+
+
 SCRIPTED_VENDORS = {"fake"}
 
 

@@ -144,6 +144,7 @@ extension OnboardingView {
             firstLookSection
             signedInSection
             manualSection
+            ownAgentSection
             if state.provider == "Demo" {
                 HStack(spacing: 10) {
                     OBStatusTag(on: true, onText: "Demo model")
@@ -256,6 +257,24 @@ extension OnboardingView {
         case .manual(let name):
             pick(name)
             withAnimation(pageAnimation) { manualOpen = true }
+        }
+    }
+
+    // MARK: The user's own agent
+
+    @ViewBuilder var ownAgentSection: some View {
+        if state.provider == OwnAgent.providerName {
+            VStack(alignment: .leading, spacing: 8) {
+                OwnAgentSetup().foregroundStyle(OB.ink)
+                Text(dataLine(state.provider)).font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 14).fill(OB.card))
+        } else {
+            Button(OwnAgent.pickTitle) { pick(OwnAgent.providerName) }
+                .buttonStyle(OBTextButton(accent: true))
+                .obControl(OwnAgent.pickTitle, hint: OwnAgent.explainer)
         }
     }
 

@@ -49,9 +49,10 @@ public enum AgentCLI: String, CaseIterable, Sendable {
         switch self {
         case .codex: return .provider(ChatGPTPlan.providerName)
         // Anthropic's terms do not let other apps route requests through a
-        // Claude Free, Pro, Max or Ultra plan, so a signed-in Claude Code
-        // leads to the Anthropic API key instead (docs/onboarding.md).
-        case .claude: return .manual("Anthropic")
+        // Claude Free, Pro, Max or Ultra plan. So Freefall never uses that
+        // sign-in: the user asks in Claude Code itself, and Claude Code works
+        // this Mac through Freefall's MCP server (OwnAgent).
+        case .claude: return .provider(OwnAgent.providerName)
         // No Antigravity route yet; Gemini with a key is the nearest one.
         case .antigravity: return .manual("Gemini")
         }
@@ -61,7 +62,7 @@ public enum AgentCLI: String, CaseIterable, Sendable {
     public var cardLine: String {
         switch self {
         case .codex: return "Your ChatGPT plan through the Codex CLI. No API key."
-        case .claude: return "Anthropic lets only its own apps use a Claude plan. Add an Anthropic API key instead."
+        case .claude: return "Ask in Claude Code, on your own plan, and it works this Mac through Freefall. No API key."
         case .antigravity: return "Freefall cannot use Antigravity yet. A Gemini API key works today."
         }
     }
@@ -70,7 +71,7 @@ public enum AgentCLI: String, CaseIterable, Sendable {
     public var buttonTitle: String {
         switch self {
         case .codex: return "Use ChatGPT"
-        case .claude: return "Add Anthropic key"
+        case .claude: return "Ask from Claude Code"
         case .antigravity: return "Add Gemini key"
         }
     }

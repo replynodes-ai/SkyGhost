@@ -626,7 +626,8 @@ class Session:
             try:
                 self.require_key(self.cfg.provider)
             except MissingKey as exc:
-                startup["missing_key_env"] = exc.env
+                if exc.env:  # "" for `agent:`, which needs none
+                    startup["missing_key_env"] = exc.env
         await self.emit(
             "session.created",
             **startup,
@@ -1331,6 +1332,10 @@ class Session:
         """Raise MissingKey when `spec` needs an API key that is not set."""
         from ..cli import _key_vendor
 
+        if split_spec(spec)[0] == "agent":
+            from .dispatch import NoOwnModel
+
+            raise NoOwnModel()
         vendor = _key_vendor(spec)
         if vendor is not None and self.cfg.api_key(vendor) is None:
             envs = self.cfg.key_envs.get(vendor) or [vendor.upper() + "_API_KEY"]
