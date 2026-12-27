@@ -10,7 +10,10 @@ import json
 
 import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
+from test_elements import FIELD, SEARCH, SEND, payload
+from test_elements import client as element_client
 from test_firstrun import _clear_keys, _send, _session
+from test_server import send
 
 from freefall.cli import build_parser, serve_notes
 from freefall.config import Config
@@ -111,3 +114,45 @@ def test_a_calling_agent_is_told_how_within_claude_codes_limit():
     act = next(t.description for t in tools if t.name == "freefall_act")
     for verb in ("open", "click", "scroll", "type", "press"):
         assert f"\n{verb} " in "\n".join(line.strip() for line in act.splitlines()), verb
+
+
+def test_private_mode_lists_controls_and_refuses_a_number_that_moved():
+    async def run():
+        async with element_client() as (ws, s), create_connected_server_and_client_session(build(s)) as c:
+            await send(ws, "ax.elements", **payload(FIELD, SEARCH, SEND))
+            await asyncio.sleep(0.05)
+            seen = json.loads((await c.call_tool("freefall_observe", {})).content[0].text)
+            assert seen["elements"][1].startswith('#2 button "Search"') and seen["elements_truncated"] is False
+
+            # Search still is #2: it runs with no question.
+            act = asyncio.create_task(c.call_tool("freefall_act", {"lines": ["press #2"]}))
+            cmd = await next_command(ws)
+            await send(ws, "computer.command.results", results=[dict(cmd_id=cmd["cmd_id"], at=1, ok=True, error="")])
+            assert "(ok)" in (await act).content[0].text
+
+            # Send took its number: nothing runs until the agent looks again.
+            await send(ws, "ax.elements", **dict(payload(FIELD, dict(SEND, n=2)), table="t2"))
+            await asyncio.sleep(0.05)
+            refused = await c.call_tool("freefall_act", {"lines": ["press #2"]})
+            assert refused.isError and "observe again" in refused.content[0].text
+
+            # Looked again: it is Send now, so the user is asked.
+            await c.call_tool("freefall_observe", {})
+            act = asyncio.create_task(c.call_tool("freefall_act", {"lines": ["press #2"]}))
+            async with asyncio.timeout(5):
+                while (ev := json.loads(await ws.recv()))["type"] != "confirm.request":
+                    assert ev["type"] != "computer.commands", ev
+            await send(ws, "confirm.reply", confirm_id=ev["data"]["confirm_id"], approved=False)
+            assert "denied" in (await act).content[0].text
+
+    asyncio.run(run())
+
+
+def test_the_whole_screen_lists_no_controls(monkeypatch):
+    cfg = keyless(monkeypatch)
+
+    async def run():
+        async with _session(cfg, "background") as (ws, s):
+            assert "elements" not in await s.call("observe")
+
+    asyncio.run(run())
