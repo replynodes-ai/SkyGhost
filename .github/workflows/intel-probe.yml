@@ -35,13 +35,13 @@ jobs:
           ls -la ~/.freefall
           tail -40 ~/Library/Logs/Freefall/brain.log || true
           /Applications/Freefall.app/Contents/Resources/brain/python/bin/python3 -I -B probe/mcp_probe.py || true
+          screencapture -x /tmp/desk.png || true
+          sips -Z 900 -s format jpeg -s formatOptions 50 /tmp/desk.png --out /tmp/desk.jpg || true
           osascript -e 'tell application "Freefall" to quit' || pkill -x Freefall || true
           sleep 4
           echo ---- app closed; /Applications/Freefall.app/Contents/Resources/brain/python/bin/python3 -I -B probe/mcp_probe.py offline || true
           echo ---- brain.log; tail -40 ~/Library/Logs/Freefall/brain.log || true
-          echo skip; true ||  screencapture -x /tmp/desk.png || true
-          sips -Z 900 -s format jpeg -s formatOptions 50 /tmp/desk.png --out /tmp/desk.jpg || true
-          for f in observe1 observe3; do [ -f /tmp/$f.jpg ] && sips -Z 900 -s formatOptions 45 /tmp/$f.jpg --out /tmp/$f.s.jpg >/dev/null && echo "JPG $f $(base64 -i /tmp/$f.s.jpg | tr -d '\n')"; done; true
+          for f in observe2 observe3 desk; do [ -f /tmp/$f.jpg ] && sips -Z 900 -s formatOptions 45 /tmp/$f.jpg --out /tmp/$f.s.jpg >/dev/null && echo "JPG $f $(base64 -i /tmp/$f.s.jpg | tr -d '\n')"; done; true
       - name: The Claude Code command connects (no sign-in)
         run: |
           curl -fsSL https://claude.ai/install.sh | bash

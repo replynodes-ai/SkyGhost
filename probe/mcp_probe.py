@@ -17,6 +17,23 @@ def show(name, r):
             print(f"[{name}] error={r.isError} {c.text[:1500]}")
     sys.stdout.flush()
 
+def osa(*lines):
+    args = [x for l in lines for x in ("-e", l)]
+    try:
+        r = subprocess.run(["osascript", *args], capture_output=True, text=True, timeout=15)
+        return (r.stdout or r.stderr).strip()
+    except subprocess.TimeoutExpired:
+        return "no answer"
+
+async def allow():
+    """macOS 15+ asks once more about direct screen capture; Ventura has no such prompt. Answer it on this VM."""
+    for _ in range(8):
+        got = await asyncio.to_thread(osa, 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1')
+        print("allow:", got[:160]); sys.stdout.flush()
+        if got.startswith("button"):
+            return
+        await asyncio.sleep(2)
+
 async def main():
     env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY")}
     p = StdioServerParameters(command=PY, args=["-I", "-B", "-m", "freefall.cli", "mcp", *EXTRA], env=env)
@@ -32,11 +49,10 @@ async def main():
         await call("observe1", "freefall_observe")
         if OFFLINE:
             return
-        # macOS 15+ asks once more about screen capture; Ventura has no such prompt. Answer it on this VM.
-        print("allow:", subprocess.run(["osascript", "-e", 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1'], capture_output=True, text=True, timeout=20))
-        await asyncio.sleep(2)
         await call("open", "freefall_act", lines=['open "TextEdit"'])
-        await asyncio.sleep(6)
+        await asyncio.sleep(3)
+        await allow()
+        await asyncio.sleep(3)
         await call("observe2", "freefall_observe")
         await call("newdoc", "freefall_act", lines=["press cmd+n"])
         await asyncio.sleep(2)
@@ -46,9 +62,6 @@ async def main():
         await call("risky", "freefall_act", lines=['type "sudo rm -rf /"'])
         await call("mode_drive", "freefall_set_mode", mode="drive")
         await call("runtask", "freefall_run_task", text="open Safari")
-        try:
-            print("TEXTEDIT:", subprocess.run(["osascript", "-e", 'tell application "TextEdit" to get text of front document'], capture_output=True, text=True, timeout=30))
-        except subprocess.TimeoutExpired:
-            print("TEXTEDIT: no answer")
+        print("TEXTEDIT:", osa('tell application "System Events" to tell process "TextEdit" to get value of text area 1 of scroll area 1 of window 1'))
 
 asyncio.run(main())
