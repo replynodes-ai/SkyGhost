@@ -31,8 +31,8 @@ import Testing
         for path in ["/Volumes/Freefall/Freefall.app", "/private/var/folders/x/AppTranslocation/1/d/Freefall.app"] {
             #expect(OwnAgent.claudeCodeCommand(bundlePath: path, exists: { _ in true }) == installed)
         }
-        #expect(OwnAgent.claudeCodeCommand(bundlePath: "/Users/a b/Freefall.app", exists: { _ in true })
-            .contains("-- '/Users/a b/Freefall.app/Contents/Resources/brain/python/bin/python3' -I"))
+        #expect(OwnAgent.claudeCodeCommand(bundlePath: "/Applications/My Apps/Freefall.app", exists: { _ in true })
+            .contains("-- '/Applications/My Apps/Freefall.app/Contents/Resources/brain/python/bin/python3' -I"))
         // A build from source has no bundled brain: the `freefall` on the user's PATH.
         #expect(OwnAgent.claudeCodeCommand(bundlePath: "/src/app/build/Freefall.app", exists: { _ in false })
             .hasSuffix("-- freefall mcp --app"))
