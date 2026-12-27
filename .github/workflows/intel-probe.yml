@@ -18,7 +18,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sw_vers; csrutil status || true
-          gh run download 51932555281 -R "$GITHUB_REPOSITORY" -n intel-mac-dmg -D /tmp/dmg
+          gh run download 52073524800 -R "$GITHUB_REPOSITORY" -n intel-mac-dmg -D /tmp/dmg
           shasum -a 256 /tmp/dmg/Freefall.dmg
           hdiutil attach -nobrowse -mountpoint /tmp/mnt /tmp/dmg/Freefall.dmg
           cp -R /tmp/mnt/Freefall.app /Applications/
@@ -31,9 +31,9 @@ jobs:
           defaults write /Applications/ProbePad.app/Contents/Info CFBundlePackageType APPL
           codesign -s - --force /Applications/ProbePad.app
           defaults write ai.freefall.app onboarded -bool true
-          defaults write ai.freefall.app provider Anthropic
-          defaults write ai.freefall.app model claude-haiku-5-5
-          defaults write ai.freefall.app disclosureRecipients -array Anthropic OpenAI
+          defaults write ai.freefall.app provider 'My own agent'
+          defaults write ai.freefall.app model mcp
+          defaults write ai.freefall.app disclosureRecipients -array 'the agent you connect'
       - name: Open it with no key and use its MCP server
         run: |
           open -a /Applications/Freefall.app
@@ -41,20 +41,20 @@ jobs:
           ps ax | grep -i freefall | grep -v grep
           ls -la ~/.freefall
           tail -40 ~/Library/Logs/Freefall/brain.log || true
-          /Applications/Freefall.app/Contents/Resources/brain/python/bin/python3 -I -B probe/mcp_probe.py || true
+          /Applications/Freefall.app/Contents/Resources/brain/python/bin/python3 -I -B probe/mcp_probe.py --app || true
           screencapture -x /tmp/desk.png || true
           sips -Z 900 -s format jpeg -s formatOptions 50 /tmp/desk.png --out /tmp/desk.jpg || true
           osascript -e 'tell application "Freefall" to quit' || pkill -x Freefall || true
           sleep 4
-          echo ---- app closed; /Applications/Freefall.app/Contents/Resources/brain/python/bin/python3 -I -B probe/mcp_probe.py offline || true
+          echo ---- app closed; /Applications/Freefall.app/Contents/Resources/brain/python/bin/python3 -I -B probe/mcp_probe.py --app offline || true
           echo ---- brain.log; tail -40 ~/Library/Logs/Freefall/brain.log || true
-          for f in observe2 observe3 desk; do [ -f /tmp/$f.jpg ] && sips -Z 900 -s formatOptions 45 /tmp/$f.jpg --out /tmp/$f.s.jpg >/dev/null && echo "JPG $f $(base64 -i /tmp/$f.s.jpg | tr -d '\n')"; done; true
+          for f in observe2 observe3 ask desk; do [ -f /tmp/$f.jpg ] && sips -Z 900 -s formatOptions 45 /tmp/$f.jpg --out /tmp/$f.s.jpg >/dev/null && echo "JPG $f $(base64 -i /tmp/$f.s.jpg | tr -d '\n')"; done; true
       - name: The Claude Code command connects (no sign-in)
         run: |
           curl -fsSL https://claude.ai/install.sh | bash
           export PATH="$HOME/.local/bin:$PATH"
           claude --version
-          claude mcp add --scope user freefall -- /Applications/Freefall.app/Contents/Resources/brain/python/bin/python3 -I -B -m freefall.cli mcp
+          claude mcp add --scope user freefall -- /Applications/Freefall.app/Contents/Resources/brain/python/bin/python3 -I -B -m freefall.cli mcp --app
           python3 - <<'PY'
           import json, os, pathlib
           p = pathlib.Path.home() / ".claude.json"
@@ -74,5 +74,5 @@ jobs:
         with:
           python-version: "3.12"
       - run: |
-          pip install -q -e '.[dev,local-stt]'
-          python -m pytest tests/test_own_agent.py tests/test_accounts.py tests/test_server.py tests/test_mcp_tool_errors.py tests/test_key_vendor_aliases.py tests/test_firstrun.py
+          pip install -q ruff; ruff check src tests/test_own_agent.py; ruff format --check --diff src tests/test_own_agent.py || true; pip install -q -e '.[dev,local-stt]'
+          python -m pytest tests/test_own_agent.py tests/test_elements.py tests/test_direct_act_confirm.py tests/test_accounts.py tests/test_server.py tests/test_mcp_tool_errors.py tests/test_key_vendor_aliases.py tests/test_firstrun.py
